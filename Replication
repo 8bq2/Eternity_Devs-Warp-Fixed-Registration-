@@ -1,14 +1,14 @@
 --!optimize 2
---!strict
+
 local Replication = {}
 
 local RunService = game:GetService("RunService")
-local _repl: RemoteEvent = script.Parent:WaitForChild("_repl")
+local _repl = script.Parent:WaitForChild("_repl") :: RemoteEvent
 
 local Buffer = require("./Util/Buffer")
 local Identifier = require("./Util/Identifier")
 
-local identifiers_schema = Buffer.Schema.string
+local identifiers_schema = Buffer.Schema.string :: Buffer.SchemaType
 local warp_identifier_registry = shared.__warp_identifier_registry
 
 if RunService:IsClient() or RunService:IsRunMode() then
@@ -23,6 +23,7 @@ if RunService:IsClient() or RunService:IsRunMode() then
 			local contents = Buffer.readRepl(b, identifiers_schema)
 			if #contents == 0 then return end
 			for _, content in contents do
+				print(content, #contents, is_ready)
 				local id: number, remote: string = content[1], content[2]
 				warp_identifier_registry.cache[remote] = id
 				warp_identifier_registry.name[id] = remote
@@ -48,7 +49,13 @@ if RunService:IsClient() or RunService:IsRunMode() then
 				table.clear(ready_yields)
 			end
 		end)
-		_repl:FireServer()
+		
+		task.spawn(function()
+			while (not is_ready) do
+				_repl:FireServer() 
+				task.wait(0.1);
+			end
+		end);
 	end
 
 	--@yield
@@ -59,6 +66,34 @@ if RunService:IsClient() or RunService:IsRunMode() then
 		local thread = coroutine.running()
 		table.insert(ready_yields, thread)
 		coroutine.yield()
+	end
+	
+	Replication.wait_for_id = function(remote: string, timeout: number?): number?
+		local Cached = warp_identifier_registry.cache[remote]
+		if (Cached) then
+			return Cached
+		end
+		
+		local thread = coroutine.running();
+		
+		if (not pending_id_yields[remote]) then
+			pending_id_yields[remote] = {}
+		end
+		
+		table.insert(pending_id_yields[remote], thread);
+		
+		task.delay(timeout or 10, function()
+			local pendingRemote = pending_id_yields[remote]
+			if (not pendingRemote) then return end
+			
+			local findIndex = table.insert(pendingRemote, thread)
+			if (not findIndex) then return end
+			
+			table.remove(pendingRemote, thread);
+			task.spawn(thread, nil);
+		end);
+		
+		return coroutine.yield();
 	end
 
 	Replication.get_id = warp_identifier_registry.cache
@@ -118,6 +153,8 @@ else
 	Identifier.on_added(replicateToAll)
 
 	_repl.OnServerEvent:Connect(function(player: Player)
+		print(player.Name, warp_identifier_registry.counter)
+		
 		if table.find(replication_ready, player) then return end
 		table.insert(replication_ready, player)
 		replicateTo(player)
