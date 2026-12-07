@@ -1,6 +1,7 @@
 --!optimize 2
 --!strict
 --@EternityDev
+--@edited by moth/8bq2 because eternitydev cant code
 local Client = {}
 
 local Thread = require("./Util/Thread")
