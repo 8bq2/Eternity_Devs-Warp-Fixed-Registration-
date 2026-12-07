@@ -1,0 +1,4 @@
+--!strict
+--!native
+
+return {}; --strings in here so they auto register
